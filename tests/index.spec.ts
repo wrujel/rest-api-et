@@ -2,11 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The bootstrap module runs its work as an import side effect, so the doubles
 // have to be in place before it is ever loaded.
-const { listen, createApp, connectDatabase } = vi.hoisted(() => ({
-  listen: vi.fn((_port: number, callback: () => void) => callback()),
-  createApp: vi.fn(),
-  connectDatabase: vi.fn(),
-}));
+const { server, listen, createApp, connectDatabase } = vi.hoisted(() => {
+  const server = { keepAliveTimeout: 5_000, headersTimeout: 60_000 };
+  return {
+    server,
+    listen: vi.fn((_port: number, callback: () => void) => {
+      callback();
+      return server;
+    }),
+    createApp: vi.fn(),
+    connectDatabase: vi.fn(),
+  };
+});
 
 vi.mock("dotenv/config", () => ({}));
 vi.mock("../src/app", () => ({ createApp }));
@@ -55,5 +62,13 @@ describe("the server bootstrap", () => {
     await loadBootstrap();
 
     expect(listen).toHaveBeenCalledWith(8080, expect.any(Function));
+  });
+
+  it("keeps idle connections open longer than the host's proxy reuses them", async () => {
+    await loadBootstrap();
+
+    expect(server.keepAliveTimeout).toBe(120_000);
+    // A smaller headersTimeout would close them first.
+    expect(server.headersTimeout).toBeGreaterThan(server.keepAliveTimeout);
   });
 });
