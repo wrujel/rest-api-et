@@ -37,11 +37,12 @@ import { AuthCardMorphDirective } from '../../directives/auth-card-morph.directi
 export class LoginComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly queryParams = inject(ActivatedRoute).snapshot.queryParamMap;
 
   readonly hidePassword = signal(true);
   readonly submitting = signal(false);
   readonly bannerError = signal<string | null>(
-    inject(ActivatedRoute).snapshot.queryParamMap.get('error') === 'oauth'
+    this.queryParams.get('error') === 'oauth'
       ? 'Social sign-in failed or is not configured. Try your email instead.'
       : null,
   );
@@ -76,6 +77,12 @@ export class LoginComponent {
     this.capsLock.set(event.getModifierState?.('CapsLock') ?? false);
   }
 
+  /** Where to go after signing in. Only in-app paths are honoured, since the URL is visitor-supplied. */
+  private returnUrl(): string {
+    const url = this.queryParams.get('returnUrl');
+    return url && /^\/(?![/\\])/.test(url) ? url : '/home';
+  }
+
   onSubmit() {
     if (this.form.invalid || this.submitting()) {
       this.form.markAllAsTouched();
@@ -88,7 +95,7 @@ export class LoginComponent {
     this.authService.login(email, password).subscribe({
       next: () => {
         this.submitting.set(false);
-        this.router.navigate(['/home']);
+        this.router.navigateByUrl(this.returnUrl());
       },
       error: (err: HttpErrorResponse) => {
         this.submitting.set(false);

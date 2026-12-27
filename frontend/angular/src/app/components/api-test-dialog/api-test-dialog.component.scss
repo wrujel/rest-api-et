@@ -346,6 +346,38 @@
   }
 }
 
+/* ── Sign-in prompt ──────────────────────── */
+
+.client-signin {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-2);
+  padding: 12px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.08);
+
+  mat-icon {
+    flex: 0 0 auto;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
+    color: #fbbf24;
+  }
+
+  p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.85rem;
+    line-height: 1.45;
+  }
+
+  .btn-contrast { flex: 0 0 auto; }
+}
+
 /* ── Responsive ──────────────────────────── */
 
 @media (max-width: 760px) {

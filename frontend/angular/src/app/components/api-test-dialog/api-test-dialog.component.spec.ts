@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { Router } from '@angular/router';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { ApiTestDialogComponent } from './api-test-dialog.component';
@@ -8,6 +9,7 @@ import { NotificationService } from '../../services/notification.service';
 import { ApiEndpointDoc } from '../../models/api-docs';
 import { environment } from '../../../environments/environment';
 import { AuthStub, createAuthStub } from '../../../testing/auth';
+import { query, text } from '../../../testing/dom';
 
 const listEndpoint: ApiEndpointDoc = {
   id: 'products-list',
@@ -74,6 +76,7 @@ describe('ApiTestDialogComponent', () => {
   let auth: AuthStub;
 
   const close = vi.fn();
+  const router = { url: '/docs?e=products-list', navigate: vi.fn() };
   const notify = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 
   /** The template reads these through protected members. */
@@ -91,6 +94,7 @@ describe('ApiTestDialogComponent', () => {
       bodyLines: () => number[];
       sending: () => boolean;
       sendError: () => string | null;
+      signInPrompt: () => string | null;
       result: () => { status: number; body: string } | null;
       resultHtml: () => string;
       resultLines: () => number[];
@@ -108,6 +112,7 @@ describe('ApiTestDialogComponent', () => {
         { provide: MatDialogRef, useValue: { close } },
         { provide: AuthService, useValue: auth },
         { provide: NotificationService, useValue: notify },
+        { provide: Router, useValue: router },
       ],
     });
     fixture = TestBed.createComponent(ApiTestDialogComponent);
@@ -307,7 +312,7 @@ describe('ApiTestDialogComponent', () => {
       await component.send();
 
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect(internals().sendError()).toMatch(/Bearer token is required/);
+      expect(internals().signInPrompt()).toMatch(/needs an access token/);
     });
 
     it('sends a public endpoint without a token', async () => {
@@ -398,6 +403,61 @@ describe('ApiTestDialogComponent', () => {
       await component.send();
 
       expect(fetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the sign-in prompt', () => {
+    const prompt = () => query(fixture, '.client-signin');
+
+    it('stays hidden until a request needs it', async () => {
+      expect(prompt()).toBeNull();
+
+      respondWith('{}');
+      await component.send();
+      fixture.detectChanges();
+
+      expect(prompt()).toBeNull();
+    });
+
+    it('appears when there is no token to send', async () => {
+      build(listEndpoint);
+
+      await component.send();
+      fixture.detectChanges();
+
+      expect(prompt()?.textContent).toContain('needs an access token');
+    });
+
+    it('appears next to the response when the API rejects the token', async () => {
+      respondWith('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+      await component.send();
+      fixture.detectChanges();
+
+      expect(prompt()?.textContent).toContain('invalid or has expired');
+      expect(text(fixture)).toContain('401 Unauthorized');
+    });
+
+    it('goes away once a later request succeeds', async () => {
+      respondWith('Unauthorized', { status: 401 });
+      await component.send();
+      respondWith('{}');
+      await component.send();
+
+      expect(internals().signInPrompt()).toBeNull();
+    });
+
+    it('closes the dialog and heads to login, remembering the endpoint', async () => {
+      build(listEndpoint);
+      await component.send();
+      fixture.detectChanges();
+
+      query<HTMLButtonElement>(fixture, '.client-signin button')?.click();
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(router.navigate).toHaveBeenCalledWith(['/login'], {
+        queryParams: { returnUrl: '/docs?e=products-list' },
+      });
     });
   });
 

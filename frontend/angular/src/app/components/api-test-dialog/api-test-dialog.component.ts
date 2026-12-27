@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -36,6 +37,7 @@ export class ApiTestDialogComponent {
   private readonly ref = inject(MatDialogRef<ApiTestDialogComponent>);
   private readonly auth = inject(AuthService);
   private readonly notify = inject(NotificationService);
+  private readonly router = inject(Router);
 
   protected readonly queryParams = this.endpoint.params.filter((param) => param.in === 'query');
   protected readonly hasBody = !!this.endpoint.bodyExample;
@@ -117,6 +119,8 @@ export class ApiTestDialogComponent {
 
   protected readonly sending = signal(false);
   protected readonly sendError = signal<string | null>(null);
+  /** Why the visitor has to sign in; null while the request needs no sign-in. */
+  protected readonly signInPrompt = signal<string | null>(null);
   protected readonly result = signal<TestResult | null>(null);
 
   protected readonly resultHtml = computed(() => {
@@ -130,6 +134,12 @@ export class ApiTestDialogComponent {
     this.ref.close();
   }
 
+  /** Leaves for the login page, which returns to this endpoint's docs afterwards. */
+  signIn() {
+    this.close();
+    this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
+  }
+
   private token(): string {
     return this.sessionToken ?? this.tokenValue().trim();
   }
@@ -137,9 +147,12 @@ export class ApiTestDialogComponent {
   async send() {
     if (this.sending()) return;
 
+    this.sendError.set(null);
+    this.signInPrompt.set(null);
+
     const token = this.token();
     if (this.endpoint.auth && !token) {
-      this.sendError.set('A Bearer token is required — sign in first, or paste one above.');
+      this.signInPrompt.set('This endpoint needs an access token. Sign in, or paste a token under Authentication.');
       return;
     }
 
@@ -171,7 +184,6 @@ export class ApiTestDialogComponent {
     if (body) headers['Content-Type'] = 'application/json';
 
     this.sending.set(true);
-    this.sendError.set(null);
     this.result.set(null);
     const started = performance.now();
     try {
@@ -192,6 +204,9 @@ export class ApiTestDialogComponent {
         headers: responseHeaders,
       });
       this.openSections.update((map) => ({ ...map, resBody: true }));
+      if (response.status === 401) {
+        this.signInPrompt.set('Your access token is invalid or has expired. Sign in to get a new one.');
+      }
     } catch {
       this.sendError.set('Network error — is the API server reachable?');
     } finally {

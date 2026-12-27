@@ -38,7 +38,7 @@ describe('LoginComponent', () => {
       ],
     });
     navigate = vi
-      .spyOn(TestBed.inject(Router), 'navigate')
+      .spyOn(TestBed.inject(Router), 'navigateByUrl')
       .mockResolvedValue(true);
     fixture = TestBed.createComponent(LoginComponent);
     component = fixture.componentInstance;
@@ -151,9 +151,29 @@ describe('LoginComponent', () => {
       component.onSubmit();
 
       expect(auth.login).toHaveBeenCalledWith('ada@example.com', 'hunter2');
-      expect(navigate).toHaveBeenCalledWith(['/home']);
+      expect(navigate).toHaveBeenCalledWith('/home');
       expect(component.submitting()).toBe(false);
     });
+
+    it('returns to the page that asked for the sign-in', () => {
+      build({ returnUrl: '/docs?e=products-create' });
+      fillValid();
+
+      component.onSubmit();
+
+      expect(navigate).toHaveBeenCalledWith('/docs?e=products-create');
+    });
+
+    for (const returnUrl of ['https://evil.example', '//evil.example', '/\\evil.example']) {
+      it(`ignores a return address outside the app: ${returnUrl}`, () => {
+        build({ returnUrl });
+        fillValid();
+
+        component.onSubmit();
+
+        expect(navigate).toHaveBeenCalledWith('/home');
+      });
+    }
 
     it('refuses an invalid form and marks it up instead', () => {
       component.onSubmit();

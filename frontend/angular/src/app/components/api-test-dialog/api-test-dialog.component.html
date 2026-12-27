@@ -142,6 +142,14 @@
         }
       </div>
 
+      @if (signInPrompt(); as prompt) {
+        <div class="client-signin" role="alert">
+          <mat-icon>lock</mat-icon>
+          <p>{{ prompt }}</p>
+          <button type="button" class="btn-contrast" (click)="signIn()">Sign in</button>
+        </div>
+      }
+
       @if (result(); as r) {
         <section class="sect">
           <button type="button" class="sect-head" (click)="toggle('resHeaders')">
