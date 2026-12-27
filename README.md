@@ -36,7 +36,7 @@
 </div>
 
 <div align='center'>
-  A REST API built with Express and TypeScript, featuring argon2id password hashing, 15-minute JWT access tokens with rotating refresh cookies, GitHub and Google OAuth, rate-limited credential endpoints, and product CRUD guarded by authentication and ownership middleware. Legacy HMAC accounts re-hash transparently on their next login. Ships with an Angular 20 dashboard that documents every endpoint, searches them from a sidebar and calls them live.
+  A REST API built with Express and TypeScript, featuring argon2id password hashing, 15-minute JWT access tokens with rotating refresh cookies, GitHub and Google OAuth, rate-limited credential endpoints, and product CRUD guarded by authentication and ownership middleware. Legacy HMAC accounts re-hash transparently on their next login. Ships with an Angular 22 dashboard that documents the product endpoints, searches them from a sidebar and calls them live.
 
 [Demo][demo-link] · [Report issue](/issues) · [Suggest something](/issues)
 
@@ -71,7 +71,8 @@
 - [x] Authentication and ownership middlewares protecting the mutating routes
 - [x] gzip compression, credentialed CORS and SPA fallback routing from the API server
 - [x] Interactive API docs dashboard — deep-linkable endpoints, sidebar search, syntax-highlighted samples and a live "try it" dialog
-- [x] Angular 20 standalone frontend with Angular Material
+- [x] The dialog asks you to sign in when the access token is missing or expired, and signing in with email brings you back to the same endpoint
+- [x] Angular 22 standalone frontend with Angular Material
 - [x] Auth guard plus auth and error HTTP interceptors
 - [x] WebGL aurora background (OGL) and GSAP-driven reveal, tilt, magnetic and count-up directives
 - [x] Password strength meter powered by zxcvbn
@@ -79,8 +80,8 @@
 - [x] Reactive forms for product management
 - [x] MongoDB with Mongoose ODM
 - [x] TypeScript on both backend and frontend
-- [x] Unit tests with Karma and Jasmine
-- [x] Hot reload with Nodemon during development
+- [x] Unit tests with Vitest for the API and the dashboard
+- [x] API restarts on every change with `tsx watch` during development
 
 ## Tech Stack
 
@@ -93,9 +94,8 @@
 - [jsonwebtoken](https://www.npmjs.com/package/jsonwebtoken)
 - [Passport](https://www.passportjs.org/)
 - [express-rate-limit](https://express-rate-limit.mintlify.app/overview)
-- [Lodash](https://lodash.com/)
 - [Dotenv](https://www.npmjs.com/package/dotenv)
-- [Angular 20](https://angular.dev/)
+- [Angular 22](https://angular.dev/)
 - [Angular Material](https://material.angular.dev/)
 - [GSAP](https://gsap.com/)
 - [OGL](https://github.com/oframe/ogl)
@@ -105,8 +105,8 @@
 
 ### Prerequisites
 
-- Node.js 20.19+ (the repo pins 22.19.0 via `.node-version`)
-- npm
+- Node.js 24.15+ (22.22.3+ and 26+ also work; the repo pins 24.24.0 via `.node-version`)
+- pnpm 11
 - A MongoDB instance (local or MongoDB Atlas)
 - Optional: GitHub and/or Google OAuth credentials to enable social sign-in
 
@@ -115,41 +115,49 @@
 ```bash
 git clone https://github.com/wrujel/rest-api-et.git
 cd rest-api-et
-npm install
-npm --prefix frontend/angular install
+pnpm install
+cp .env.example .env
 ```
+
+The dashboard is a workspace package, so one install covers both. Fill in `.env` before the first run (see [Environment Variables](#environment-variables)).
 
 ### Running locally
 
 Run the API and the Angular watcher together:
 
 ```bash
-npm run dev:all
+pnpm dev:all
 ```
 
-Or run just the API with hot reload:
+Or run just the API, restarting on every change:
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
-Open [http://localhost:8080](http://localhost:8080) with your browser to see the result.
+Open [http://localhost:8080](http://localhost:8080) with your browser to see the result. The API serves the dashboard from its last build, so run `pnpm build:ui` once if you start the API alone.
 
 ### Build
 
 ```bash
-npm run build
+pnpm build:all
+pnpm start
 ```
 
-| Command             | Action                                                       |
-| :------------------ | :----------------------------------------------------------- |
-| `npm install`       | Installs backend dependencies                                |
-| `npm run dev`       | Starts the API with Nodemon at `localhost:8080`              |
-| `npm run watch:ui`  | Rebuilds the Angular frontend on change                      |
-| `npm run dev:all`   | Runs the API and the Angular watcher concurrently            |
-| `npm run build`     | Compiles the TypeScript backend to `./dist/`                 |
-| `npm run start`     | Runs the API from source with `ts-node`                      |
-| `npm run start-dev` | Builds the Angular frontend, then serves the compiled server |
+| Command          | Action                                                       |
+| :--------------- | :----------------------------------------------------------- |
+| `pnpm install`   | Installs the API and the dashboard                           |
+| `pnpm dev`       | Starts the API at `localhost:8080` and restarts it on change |
+| `pnpm dev:ui`    | Rebuilds the Angular dashboard on change                     |
+| `pnpm dev:all`   | Runs both of the above                                       |
+| `pnpm build`     | Compiles the API to `./dist/`                                |
+| `pnpm build:ui`  | Builds the dashboard to `./frontend/angular/dist/`           |
+| `pnpm build:all` | Builds the dashboard, then the API                           |
+| `pnpm start`     | Runs the compiled API                                        |
+| `pnpm typecheck` | Checks the API's types                                       |
+| `pnpm test`      | Runs the API tests                                           |
+| `pnpm test:ui`   | Runs the dashboard tests                                     |
+| `pnpm test:all`  | Runs both suites with coverage reports                       |
 
 ## Environment Variables
 
@@ -158,7 +166,7 @@ To run this project, you will need to add the following environment variables to
 | Variable               | Description                                                                     | Required |
 | :--------------------- | :------------------------------------------------------------------------------ | :------: |
 | `MONGO_URL`            | MongoDB connection string                                                       |   Yes    |
-| `FRONTEND_BUILD_PATH`  | Path to the Angular frontend build output served as static files                |   Yes    |
+| `FRONTEND_BUILD_PATH`  | Path to the Angular build the API serves (`frontend/angular/dist`)              |    No    |
 | `JWT_ACCESS_SECRET`    | Signing secret for short-lived access tokens                                    |   Yes    |
 | `JWT_REFRESH_SECRET`   | Signing secret for refresh tokens                                               |   Yes    |
 | `PORT`                 | Server port (defaults to 8080)                                                  |    No    |
@@ -175,6 +183,8 @@ To run this project, you will need to add the following environment variables to
 
 ```
 /
+├── api/
+│   └── index.ts          # Vercel function entry
 ├── public/
 │   └── screenshot.png
 ├── src/
@@ -184,6 +194,7 @@ To run this project, you will need to add the following environment variables to
 │   │   ├── products.ts
 │   │   └── users.ts
 │   ├── db/
+│   │   ├── connection.ts
 │   │   ├── product.ts
 │   │   └── users.ts
 │   ├── helpers/
@@ -195,7 +206,10 @@ To run this project, you will need to add the following environment variables to
 │   │   ├── index.ts
 │   │   ├── products.ts
 │   │   └── users.ts
-│   └── index.ts
+│   ├── app.ts            # Builds the Express app
+│   ├── index.ts          # Long-running server
+│   ├── serverless.ts
+│   └── types.ts
 ├── frontend/
 │   └── angular/
 │       └── src/
@@ -220,10 +234,15 @@ To run this project, you will need to add the following environment variables to
 │           │   └── app.routes.ts
 │           ├── environments/
 │           └── styles/
-├── package.json
-├── tsconfig.json
+├── tests/
+├── .env.example
 ├── .node-version
-└── nodemon.json
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── tsconfig.json
+├── vercel.json
+└── vitest.config.ts
 ```
 
 ## Demo
