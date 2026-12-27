@@ -68,6 +68,36 @@ describe("getAllProducts", () => {
     ]);
   });
 
+  it("still lists a product whose owner deleted their account", async () => {
+    mockedGetProducts.mockReturnValue(
+      queryDouble([
+        // What `populate` leaves behind when the owner no longer exists.
+        { _id: "p1", name: "Widget", price: 9.5, user: null },
+        {
+          _id: "p2",
+          name: "Gadget",
+          price: 3,
+          user: { username: "ada", email: "ada@example.com" },
+        },
+      ]) as never,
+    );
+
+    const res = createResponse();
+    await getAllProducts(createRequest(), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual([
+      { id: "p1", name: "Widget", price: 9.5 },
+      {
+        id: "p2",
+        name: "Gadget",
+        price: 3,
+        username: "ada",
+        email: "ada@example.com",
+      },
+    ]);
+  });
+
   it("returns an empty list when there are no products", async () => {
     mockedGetProducts.mockReturnValue(queryDouble([]) as never);
 

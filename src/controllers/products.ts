@@ -10,10 +10,11 @@ import { AuthenticatedRequest } from "../types";
 
 export const getAllProducts = async (
   _req: express.Request,
-  res: express.Response
+  res: express.Response,
 ) => {
   try {
-    // `user` is populated, so it carries the owner document rather than an id.
+    // `user` is populated, so it carries the owner document rather than an id,
+    // or null once that account has been deleted.
     const products: any[] = await getProducts();
     const response = products.map((product) => {
       return {
@@ -21,8 +22,8 @@ export const getAllProducts = async (
         name: product.name,
         description: product.description,
         price: product.price,
-        username: product.user.username,
-        email: product.user.email,
+        username: product.user?.username,
+        email: product.user?.email,
       };
     });
     return res.status(200).json(response);
@@ -34,7 +35,7 @@ export const getAllProducts = async (
 
 export const getProductById = async (
   req: express.Request,
-  res: express.Response
+  res: express.Response,
 ) => {
   try {
     const product = await findProductById(String(req.params["id"]));
@@ -52,7 +53,7 @@ export const getProductById = async (
 
 export const createProduct = async (
   req: express.Request,
-  res: express.Response
+  res: express.Response,
 ) => {
   try {
     const { identity } = req as AuthenticatedRequest;
@@ -69,7 +70,7 @@ export const createProduct = async (
 
 export const deleteProduct = async (
   req: express.Request,
-  res: express.Response
+  res: express.Response,
 ) => {
   try {
     const { id } = req.query;
@@ -86,7 +87,7 @@ export const deleteProduct = async (
 
 export const updateProduct = async (
   req: express.Request,
-  res: express.Response
+  res: express.Response,
 ) => {
   try {
     const { id } = req.query;
