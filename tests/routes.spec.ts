@@ -2,8 +2,13 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app";
-import { getUserById, getUsers } from "../src/db/users";
-import { getProductById, getProducts } from "../src/db/product";
+import { deleteUserById, getUserById, getUsers } from "../src/db/users";
+import {
+  deleteProductById,
+  getProductById,
+  getProducts,
+  updateProductById,
+} from "../src/db/product";
 import { signAccessToken } from "../src/helpers";
 import { queryDouble } from "./support/query";
 
@@ -27,8 +32,11 @@ vi.mock("../src/db/product", () => ({
 
 const mockedGetUsers = vi.mocked(getUsers);
 const mockedGetUserById = vi.mocked(getUserById);
+const mockedDeleteUserById = vi.mocked(deleteUserById);
 const mockedGetProducts = vi.mocked(getProducts);
 const mockedGetProductById = vi.mocked(getProductById);
+const mockedUpdateProductById = vi.mocked(updateProductById);
+const mockedDeleteProductById = vi.mocked(deleteProductById);
 
 const IDENTITY = { _id: "user-1", username: "ada", email: "ada@example.com" };
 const authHeader = () => `Bearer ${signAccessToken("user-1")}`;
@@ -123,23 +131,67 @@ describe("user routes", () => {
     expect(response.body).toEqual([IDENTITY]);
   });
 
-  it("puts DELETE /users/:id behind the ownership check", async () => {
+  it("lets a user delete their own account", async () => {
+    mockedDeleteUserById.mockReturnValue(queryDouble(IDENTITY) as never);
+
     const response = await request(app)
       .delete("/api/users/user-1")
       .set("Authorization", authHeader());
 
-    // `isOwner` reads the id off the query string, which this route never
-    // supplies — so ownership fails before the handler runs.
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(IDENTITY);
+    expect(mockedDeleteUserById).toHaveBeenCalledWith("user-1");
   });
 
-  it("puts PATCH /users/:id behind the ownership check", async () => {
+  it("lets a user rename their own account", async () => {
+    const user = { ...IDENTITY, save: vi.fn() };
+    mockedGetUserById.mockReturnValue(queryDouble(user) as never);
+
     const response = await request(app)
       .patch("/api/users/user-1")
       .set("Authorization", authHeader())
       .send({ username: "grace" });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ...IDENTITY, username: "grace" });
+    expect(user.save).toHaveBeenCalledOnce();
+  });
+
+  describe("for somebody else's account", () => {
+    // `p1` belongs to the caller. That is all `isOwner` looks at, so with that
+    // check here the second path would change user-2.
+    const paths = ["/api/users/user-2", "/api/users/user-2?id=p1"];
+
+    beforeEach(() => {
+      mockedGetProductById.mockReturnValue(
+        queryDouble({ user: "user-1" }) as never,
+      );
+    });
+
+    it.each(paths)("403s DELETE %s", async (path) => {
+      const response = await request(app)
+        .delete(path)
+        .set("Authorization", authHeader());
+
+      expect(response.status).toBe(403);
+      expect(mockedDeleteUserById).not.toHaveBeenCalled();
+    });
+
+    it.each(paths)("403s PATCH %s", async (path) => {
+      const other = { _id: "user-2", username: "grace", save: vi.fn() };
+      mockedGetUserById.mockImplementation(
+        (id) => queryDouble(id === other._id ? other : IDENTITY) as never,
+      );
+
+      const response = await request(app)
+        .patch(path)
+        .set("Authorization", authHeader())
+        .send({ username: "mallory" });
+
+      expect(response.status).toBe(403);
+      expect(other.username).toBe("grace");
+      expect(other.save).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -182,5 +234,32 @@ describe("product routes", () => {
       .set("Authorization", authHeader());
 
     expect(response.status).toBe(403);
+  });
+
+  it("updates a product for its owner", async () => {
+    mockedGetProductById.mockReturnValue(
+      queryDouble({ user: "user-1" }) as never,
+    );
+
+    const response = await request(app)
+      .put("/api/products?id=p1")
+      .set("Authorization", authHeader())
+      .send({ price: 12 });
+
+    expect(response.status).toBe(200);
+    expect(mockedUpdateProductById).toHaveBeenCalledWith("p1", { price: 12 });
+  });
+
+  it("deletes a product for its owner", async () => {
+    mockedGetProductById.mockReturnValue(
+      queryDouble({ user: "user-1" }) as never,
+    );
+
+    const response = await request(app)
+      .delete("/api/products?id=p1")
+      .set("Authorization", authHeader());
+
+    expect(response.status).toBe(204);
+    expect(mockedDeleteProductById).toHaveBeenCalledWith("p1");
   });
 });

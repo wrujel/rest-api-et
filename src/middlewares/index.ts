@@ -8,7 +8,7 @@ import { AuthenticatedRequest } from "../types";
 export const isAuthenticated = async (
   req: express.Request,
   res: express.Response,
-  next: express.NextFunction
+  next: express.NextFunction,
 ) => {
   try {
     const header = req.headers.authorization;
@@ -32,7 +32,7 @@ export const isAuthenticated = async (
 export const isOwner = async (
   req: express.Request,
   res: express.Response,
-  next: express.NextFunction
+  next: express.NextFunction,
 ) => {
   try {
     const { id } = req.query;
@@ -49,4 +49,20 @@ export const isOwner = async (
   } catch (error) {
     return res.sendStatus(400);
   }
+};
+
+/**
+ * For routes where `:id` is a user: lets only that user through. `isOwner`
+ * can't guard them, because it checks the product in the query string and never
+ * looks at the user in the path.
+ */
+export const isSelf = (
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) => {
+  const { identity } = req as AuthenticatedRequest;
+  if (req.params["id"] !== identity._id.toString()) return res.sendStatus(403);
+
+  return next();
 };

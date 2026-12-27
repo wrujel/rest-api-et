@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isAuthenticated, isOwner } from "../src/middlewares";
+import { isAuthenticated, isOwner, isSelf } from "../src/middlewares";
 import { getUserById } from "../src/db/users";
 import { getProductById } from "../src/db/product";
 import { signAccessToken } from "../src/helpers";
@@ -77,7 +77,9 @@ describe("isAuthenticated", () => {
   });
 
   it("400s when the lookup blows up", async () => {
-    mockedGetUserById.mockReturnValue(failingQuery(new Error("db down")) as never);
+    mockedGetUserById.mockReturnValue(
+      failingQuery(new Error("db down")) as never,
+    );
     const res = createResponse();
     const req = createRequest({
       headers: { authorization: `Bearer ${signAccessToken("user-1")}` },
@@ -101,7 +103,7 @@ describe("isOwner", () => {
 
   it("continues when the caller owns the product", async () => {
     mockedGetProductById.mockReturnValue(
-      queryDouble({ user: "user-1" }) as never
+      queryDouble({ user: "user-1" }) as never,
     );
     const res = createResponse();
     const next = vi.fn();
@@ -133,7 +135,7 @@ describe("isOwner", () => {
 
   it("403s when the product belongs to somebody else", async () => {
     mockedGetProductById.mockReturnValue(
-      queryDouble({ user: "user-2" }) as never
+      queryDouble({ user: "user-2" }) as never,
     );
     const res = createResponse();
     const next = vi.fn();
@@ -146,12 +148,40 @@ describe("isOwner", () => {
 
   it("400s when the lookup blows up", async () => {
     mockedGetProductById.mockReturnValue(
-      failingQuery(new Error("db down")) as never
+      failingQuery(new Error("db down")) as never,
     );
     const res = createResponse();
 
     await isOwner(ownerRequest({ id: "product-1" }), res, vi.fn());
 
     expect(res.sentStatus).toBe(400);
+  });
+});
+
+describe("isSelf", () => {
+  // Mongoose hands out `_id` as an ObjectId; the id in the path is a string.
+  const identity = { _id: { toString: () => "user-1" } };
+
+  const pathRequest = (id: string) =>
+    Object.assign(createRequest({ params: { id } }), { identity });
+
+  it("continues when the path names the caller", () => {
+    const res = createResponse();
+    const next = vi.fn();
+
+    isSelf(pathRequest("user-1"), res, next);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(res.sentStatus).toBeNull();
+  });
+
+  it("403s when the path names somebody else", () => {
+    const res = createResponse();
+    const next = vi.fn();
+
+    isSelf(pathRequest("user-2"), res, next);
+
+    expect(res.sentStatus).toBe(403);
+    expect(next).not.toHaveBeenCalled();
   });
 });
