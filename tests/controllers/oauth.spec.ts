@@ -254,6 +254,7 @@ describe("setupOAuthStrategies", () => {
         {
           displayName: "Ada Lovelace",
           emails: [{ value: "ada@example.com" }],
+          _json: { email_verified: true },
         },
         done,
       );
@@ -268,6 +269,37 @@ describe("setupOAuthStrategies", () => {
       await verify()("at", "rt", { emails: [] }, done);
 
       expect(done).toHaveBeenCalledWith(expect.any(Error));
+    });
+
+    it("rejects a verified profile that still shares no email", async () => {
+      const done = vi.fn();
+
+      await verify()(
+        "at",
+        "rt",
+        { _json: { email_verified: true }, emails: [] },
+        done,
+      );
+
+      expect(done).toHaveBeenCalledWith(expect.any(Error));
+      expect(mockedGetUserByEmail).not.toHaveBeenCalled();
+    });
+
+    it("ignores an unverified Google email", async () => {
+      const done = vi.fn();
+
+      await verify()(
+        "at",
+        "rt",
+        {
+          _json: { email_verified: false },
+          emails: [{ value: "attacker@example.com" }],
+        },
+        done,
+      );
+
+      expect(done).toHaveBeenCalledWith(expect.any(Error));
+      expect(mockedGetUserByEmail).not.toHaveBeenCalled();
     });
   });
 });
@@ -286,6 +318,20 @@ describe("findOrCreateUser", () => {
     await expect(
       findOrCreateUser({ email: "ada@example.com", username: "ada" }),
     ).resolves.toBe(existing);
+    expect(mockedCreateUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses to link an OAuth sign-in into an existing password account", async () => {
+    mockedGetUserByEmail.mockReturnValue(
+      queryDouble({
+        _id: "u1",
+        authentication: { password: "$argon2id$hash" },
+      }) as never,
+    );
+
+    await expect(
+      findOrCreateUser({ email: "victim@example.com", username: "victim" }),
+    ).rejects.toThrow("ACCOUNT_EXISTS_PASSWORD");
     expect(mockedCreateUser).not.toHaveBeenCalled();
   });
 
@@ -442,6 +488,16 @@ describe("oauthCallback", () => {
     await captured(new Error("denied"));
 
     expect(res.redirectedTo).toBe("/login?error=oauth");
+    expect(consoleLog).toHaveBeenCalled();
+  });
+
+  it("redirects with account-exists when the email already has a password account", async () => {
+    configureBothProviders();
+    const { res, captured } = await invoke();
+
+    await captured(new Error("ACCOUNT_EXISTS_PASSWORD"));
+
+    expect(res.redirectedTo).toBe("/login?error=account-exists");
     expect(consoleLog).toHaveBeenCalled();
   });
 

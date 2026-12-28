@@ -8,11 +8,7 @@ import {
   createUser,
   setRefreshToken,
 } from "../db/users";
-import {
-  hashToken,
-  signRefreshToken,
-  REFRESH_TOKEN_TTL_MS,
-} from "../helpers";
+import { hashToken, signRefreshToken, REFRESH_TOKEN_TTL_MS } from "../helpers";
 
 const REFRESH_COOKIE = "refreshToken";
 
@@ -43,8 +39,20 @@ export async function findOrCreateUser(profile: OAuthProfile) {
     throw new Error("The provider did not share an email address.");
   }
 
-  const existing = await getUserByEmail(profile.email);
-  if (existing) return existing;
+  // Load the normally-hidden password hash so we can distinguish a
+  // password account from a passwordless, OAuth-only one.
+  const existing = await getUserByEmail(profile.email).select(
+    "+authentication.password",
+  );
+  if (existing) {
+    // Pre-hijack guard: never fold an OAuth sign-in into an existing account
+    // that has a password someone could already know. Only passwordless
+    // (OAuth-only) accounts may auto-link by email.
+    if (existing.authentication?.password) {
+      throw new Error("ACCOUNT_EXISTS_PASSWORD");
+    }
+    return existing;
+  }
 
   const base =
     profile.username.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) ||
@@ -73,7 +81,7 @@ const verifyOAuthProfile =
     _accessToken: string,
     _refreshToken: string,
     profile: any,
-    done: VerifyCallback
+    done: VerifyCallback,
   ) => {
     try {
       done(null, await findOrCreateUser(toProfile(profile)));
@@ -100,8 +108,8 @@ export function setupOAuthStrategies() {
             profile.emails?.[0]?.value ??
             null,
           username: profile.username || profile.displayName || "github",
-        }))
-      )
+        })),
+      ),
     );
   }
 
@@ -115,10 +123,15 @@ export function setupOAuthStrategies() {
           scope: ["profile", "email"],
         },
         verifyOAuthProfile((profile) => ({
-          email: profile.emails?.[0]?.value ?? null,
+          // Trust the address only when Google asserts it is verified (the
+          // OIDC `email_verified` claim); an unverified address must not be
+          // allowed to match or create an account.
+          email: profile._json?.email_verified
+            ? (profile.emails?.[0]?.value ?? null)
+            : null,
           username: profile.displayName || "google",
-        }))
-      )
+        })),
+      ),
     );
   }
 }
@@ -136,7 +149,7 @@ export const oauthEntry = (provider: OAuthProvider) => {
   return (
     req: express.Request,
     res: express.Response,
-    next: express.NextFunction
+    next: express.NextFunction,
   ) => {
     if (!oauthConfig[provider]) return notConfigured(res, provider);
     return passport.authenticate(provider, { session: false })(req, res, next);
@@ -147,7 +160,7 @@ export const oauthCallback = (provider: OAuthProvider) => {
   return (
     req: express.Request,
     res: express.Response,
-    next: express.NextFunction
+    next: express.NextFunction,
   ) => {
     if (!oauthConfig[provider]) return notConfigured(res, provider);
 
@@ -157,7 +170,11 @@ export const oauthCallback = (provider: OAuthProvider) => {
       async (err: unknown, user: any) => {
         if (err || !user) {
           console.log(err || "OAuth callback: no user");
-          return res.redirect("/login?error=oauth");
+          const reason =
+            err instanceof Error && err.message === "ACCOUNT_EXISTS_PASSWORD"
+              ? "account-exists"
+              : "oauth";
+          return res.redirect(`/login?error=${reason}`);
         }
         try {
           const userId = user._id.toString();
@@ -176,7 +193,7 @@ export const oauthCallback = (provider: OAuthProvider) => {
           console.log(error);
           return res.redirect("/login?error=oauth");
         }
-      }
+      },
     )(req, res, next);
   };
 };
